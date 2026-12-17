@@ -2290,7 +2290,7 @@ select.ci-input{cursor:pointer;}
     };
   }
   // [ORIGEM_LOJA_DIGITAL_17_12] loja = recebeu o disparo da pesquisa de loja (perseguição); digital = chegou pelo atendimento digital
-  function origemConv(c){ return !c || !c.real ? null : (c.pesquisa ? 'loja' : 'digital'); }
+  function origemConv(c){ return !c || !c.real ? null : ((c.pesquisa || c.origemFluxo==='loja') ? 'loja' : 'digital'); } // origemFluxo vem do banco (SQL 61), sem limite de dias
   function origemTagHtml(c){
     const o = origemConv(c);
     if(o==='loja') return `<span class="oc-orig loja" title="Lead da loja: recebeu o disparo da pesquisa (fluxo de loja)">🏬 LOJA</span>`;
@@ -2351,7 +2351,7 @@ select.ci-input{cursor:pointer;}
     const preview = l.justificativa ? l.justificativa : (l.modelo ? `Interesse em ${l.modelo}` : 'Sem detalhes registrados ainda');
     return {
       id: 'wa_'+(l.telefone||l.senderId||l.nome||Math.random().toString(36).slice(2)),
-      real:true, name: l.nome||'Lead sem nome', channel:'whatsapp',
+      real:true, name: l.nome||'Lead sem nome', channel:'whatsapp', origemFluxo: l.origemFluxo || null,
       senderId: l.senderId || l.telefone || '',
       avColor: l.temperatura ? TEMP_COLOR[l.temperatura] : 'var(--tx3)',
       lastTime: l.hora||'', lastDay: l.data||'', lastPreview: preview, status: l.status||'',
@@ -2389,7 +2389,7 @@ select.ci-input{cursor:pointer;}
     return CONVERSATIONS.filter(c=>{
       if(state.channel && c.channel!==state.channel) return false;
       if(state.tab==='nao_lidas' && !(c.unread>0)) return false;
-      if(state.tab==='pesquisa' && !c.pesquisa) return false; // [PAINEL_PESQUISA_26_11]
+      if(state.tab==='pesquisa' && origemConv(c)!=='loja') return false; // [PAINEL_PESQUISA_26_11] + [ORIGEM_LOJA_DIGITAL_17_12]
       if(state.tab==='digital' && origemConv(c)!=='digital') return false; // [ORIGEM_LOJA_DIGITAL_17_12]
       if(state.tab!=='pesquisa' && semMensagem(c)) return false; // [PESQUISA_SO_ENVIADOS_26_11]
       if(state.search){
@@ -2444,7 +2444,7 @@ select.ci-input{cursor:pointer;}
     const el = document.getElementById('ocTabsRow');
     el.innerHTML = TABS.map(t=>{
       const cnt = t.key==='todas' ? CONVERSATIONS.filter(c=>!semMensagem(c)).length
-                : t.key==='pesquisa' ? CONVERSATIONS.filter(c=>c.pesquisa).length
+                : t.key==='pesquisa' ? CONVERSATIONS.filter(c=>origemConv(c)==='loja').length
                 : t.key==='digital' ? CONVERSATIONS.filter(c=>origemConv(c)==='digital').length
                 : CONVERSATIONS.filter(c=>c.unread>0).length;
       return `<button class="oc-tab-item${state.tab===t.key?' active':''}" data-oc-tab="${t.key}">${t.label} <span class="cnt">${cnt}</span></button>`;
@@ -7111,6 +7111,7 @@ function mapLead(l){
     qtdMsgsLead:         l.qtd_mensagens_lead ?? null,
     atualizadoEmISO:     l.atualizado_em || null,
     origemLead:          l.origem_lead || null,
+    origemFluxo:         l.origem_fluxo || null, // [ORIGEM_LOJA_DIGITAL_17_12] SQL 61: 'loja' (recebeu o disparo) ou 'digital'
     // [AGENDA_TD_31_10] test drive marcado pelo IAn ou pelo painel
     unidadePreferida: l.unidade_preferida || null,
     testDrive: (l.test_drive_data || l.test_drive_status) ? {
