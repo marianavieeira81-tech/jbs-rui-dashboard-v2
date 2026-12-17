@@ -1143,6 +1143,11 @@ select.ci-input{cursor:pointer;}
 /* [PAINEL_PESQUISA_26_11] pesquisa de loja: selo na lista + resumo por dia */
 #p-omnichannel .oc-conv-row2{gap:6px;}
 #p-omnichannel .oc-conv-preview{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+#p-omnichannel .oc-orig{flex-shrink:0;font-size:10px;font-weight:700;letter-spacing:.4px;line-height:1;padding:3px 6px;border-radius:4px;margin-right:6px;vertical-align:1px;}
+#p-omnichannel .oc-orig.loja{background:#e9b94926;color:#e9b949;}
+#p-omnichannel .oc-orig.digital{background:#53bdeb26;color:#53bdeb;}
+#p-omnichannel .oc-conv-item.orig-loja{box-shadow:inset 4px 0 0 #e9b949;}
+#p-omnichannel .oc-conv-item.orig-digital{box-shadow:inset 4px 0 0 #53bdeb;}
 #p-omnichannel .oc-pq-chip{flex-shrink:0;font-size:11px;font-weight:600;line-height:1;padding:3px 7px;border:1px solid;border-radius:999px;white-space:nowrap;}
 #p-omnichannel .oc-pq-resumo{margin:6px 12px 8px;padding:10px 12px;border-radius:8px;background:var(--wa-head);color:var(--wa-tx2);font-size:13px;line-height:1.45;}
 #p-omnichannel .oc-pq-resumo .t{color:var(--wa-tx);font-weight:600;margin-bottom:4px;}
@@ -2284,6 +2289,14 @@ select.ci-input{cursor:pointer;}
       data: dv, hora: ultimo ? _horaLocal(ultimo) : '', qualificadoEm: null,
     };
   }
+  // [ORIGEM_LOJA_DIGITAL_17_12] loja = recebeu o disparo da pesquisa de loja (perseguição); digital = chegou pelo atendimento digital
+  function origemConv(c){ return !c || !c.real ? null : (c.pesquisa ? 'loja' : 'digital'); }
+  function origemTagHtml(c){
+    const o = origemConv(c);
+    if(o==='loja') return `<span class="oc-orig loja" title="Lead da loja: recebeu o disparo da pesquisa (fluxo de loja)">🏬 LOJA</span>`;
+    if(o==='digital') return `<span class="oc-orig digital" title="Lead do digital: chegou pelo WhatsApp/anúncio e foi atendido pelo IAn">💬 DIGITAL</span>`;
+    return '';
+  }
   function pqChipHtml(p){
     if(!p) return '';
     const cor = PQ_COR[p.etapa] || '#8696a0';
@@ -2294,7 +2307,8 @@ select.ci-input{cursor:pointer;}
     const rodape = `<div class="h">Todo lead de "Leads: Loja" recebe a pesquisa às 19h do dia da visita. Quem fica sem mensagem recebe de novo no dia seguinte, entre 10h e 20h.</div>`;
     if(!PESQUISA.length) return `<div class="oc-pq-resumo">${cab}<div class="oc-pq-dia">Nenhum lead de loja nos últimos 7 dias.</div>${rodape}</div>`;
     const dias = new Map();
-    PESQUISA.forEach(p => { const d = String(p.data_visita||'').slice(0,10); if(!dias.has(d)) dias.set(d, []); dias.get(d).push(p); });
+    const desde7 = _dataLocalISO(Date.now() - 6*86400000); // [ORIGEM_LOJA_DIGITAL_17_12] lista vem com 30 dias; o resumo continua 7
+    PESQUISA.forEach(p => { const d = String(p.data_visita||'').slice(0,10); if(d < desde7) return; if(!dias.has(d)) dias.set(d, []); dias.get(d).push(p); });
     const linhas = [...dias.entries()].sort((a,b) => b[0].localeCompare(a[0])).map(([d, arr]) => {
       const n = k => arr.filter(p => p.etapa===k).length;
       const receberam = arr.filter(p => ['respondeu','lida','entregue','enviada'].includes(p.etapa)).length;
@@ -2314,7 +2328,7 @@ select.ci-input{cursor:pointer;}
     if(!forcar && Date.now() - pesquisaCarregadaEm < 60000) return;
     pesquisaCarregando = true;
     try{
-      const res = await authFetch(N8N_PESQUISA_LOJA + '?dias=7', {method:'GET'});
+      const res = await authFetch(N8N_PESQUISA_LOJA + '?dias=30', {method:'GET'});
       if(!res.ok) return;
       const j = await res.json();
       const itens = Array.isArray(j) ? (j[0] && j[0].itens) : (j && j.itens);
@@ -2376,6 +2390,7 @@ select.ci-input{cursor:pointer;}
       if(state.channel && c.channel!==state.channel) return false;
       if(state.tab==='nao_lidas' && !(c.unread>0)) return false;
       if(state.tab==='pesquisa' && !c.pesquisa) return false; // [PAINEL_PESQUISA_26_11]
+      if(state.tab==='digital' && origemConv(c)!=='digital') return false; // [ORIGEM_LOJA_DIGITAL_17_12]
       if(state.tab!=='pesquisa' && semMensagem(c)) return false; // [PESQUISA_SO_ENVIADOS_26_11]
       if(state.search){
         const q = state.search.toLowerCase();
@@ -2422,13 +2437,15 @@ select.ci-input{cursor:pointer;}
   const TABS = [
     {key:'todas', label:'Todas'},
     {key:'nao_lidas', label:'Não lidas'},
-    {key:'pesquisa', label:'Pesquisa de loja'}, // [PAINEL_PESQUISA_26_11]
+    {key:'pesquisa', label:'🏬 Loja'}, // [PAINEL_PESQUISA_26_11]
+    {key:'digital', label:'💬 Digital'}, // [ORIGEM_LOJA_DIGITAL_17_12]
   ];
   function renderTabs(){
     const el = document.getElementById('ocTabsRow');
     el.innerHTML = TABS.map(t=>{
       const cnt = t.key==='todas' ? CONVERSATIONS.filter(c=>!semMensagem(c)).length
                 : t.key==='pesquisa' ? CONVERSATIONS.filter(c=>c.pesquisa).length
+                : t.key==='digital' ? CONVERSATIONS.filter(c=>origemConv(c)==='digital').length
                 : CONVERSATIONS.filter(c=>c.unread>0).length;
       return `<button class="oc-tab-item${state.tab===t.key?' active':''}" data-oc-tab="${t.key}">${t.label} <span class="cnt">${cnt}</span></button>`;
     }).join('');
@@ -2449,7 +2466,7 @@ select.ci-input{cursor:pointer;}
           ${chanBadgeHtml(c.channel)}
         </div>
         <div class="oc-conv-body">
-          <div class="oc-conv-row1"><span class="oc-conv-name">${escHtml(c.name)}</span><span class="oc-conv-time">${quandoLista(c)}</span></div>
+          <div class="oc-conv-row1"><span class="oc-conv-name">${origemTagHtml(c)}${escHtml(c.name)}</span><span class="oc-conv-time">${quandoLista(c)}</span></div>
           <div class="oc-conv-row2"><span class="oc-conv-preview">${escHtml(c.lastPreview||'')}</span>${pqChipHtml(c.pesquisa)}${statusChip}</div>
         </div>`;
   }
@@ -2471,7 +2488,8 @@ select.ci-input{cursor:pointer;}
         node.setAttribute('data-oc-conv', c.id);
         node.addEventListener('click', ()=>selectConversation(c.id));
       }
-      const cls = 'oc-conv-item'+(state.selected===c.id?' selected':'');
+      const o = origemConv(c);
+      const cls = 'oc-conv-item'+(o?' orig-'+o:'')+(state.selected===c.id?' selected':'');
       if(node.className!==cls) node.className = cls;
       setHtmlIfChanged(node, convInnerHtml(c));
       const lugar = prev ? prev.nextSibling : el.firstChild;
@@ -2553,7 +2571,9 @@ select.ci-input{cursor:pointer;}
     const pill = document.getElementById('ocChatHeadChanPill');
     pill.style.background = meta.bg;
     setHtmlIfChanged(pill, `${c.channel==='olx'?'':ocIcon(meta.icon,8)}<span>${meta.label}</span>`);
-    document.getElementById('ocChatHeadOrigin').textContent = c.origin||'';
+    { const o = origemConv(c); // [ORIGEM_LOJA_DIGITAL_17_12]
+      const pre = o==='loja' ? '🏬 Lead de LOJA (disparo da pesquisa)' : o==='digital' ? '💬 Lead do DIGITAL' : '';
+      document.getElementById('ocChatHeadOrigin').textContent = pre && c.origin && !String(c.origin).startsWith('Pesquisa de loja') ? pre+' • '+c.origin : (pre || c.origin || ''); }
 
     let summaryHtml = '';
     if(c.aiSummary){
